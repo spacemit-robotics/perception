@@ -7,13 +7,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
-LightGlue::LightGlue(double filter_threshold) : filter_threshold_(filter_threshold) {}
+LightGlue::LightGlue(double filter_threshold) : filter_threshold_(filter_threshold) {
+    if (!std::isfinite(filter_threshold) || filter_threshold < 0 || filter_threshold > 1) {
+        throw std::invalid_argument("LightGlue filter threshold must be in [0, 1]");
+    }
+}
 
 void LightGlue::load_model(const std::string& model_path, const std::string& provider,
                             int num_threads) {
     model_.load(model_path, provider, num_threads);
+    capacity_ = -1;
+    for (size_t i = 0; i < model_.input_names().size(); ++i) {
+        const auto shape = model_.input_shape(i);
+        if (shape.size() != 3 || shape[0] != 2 || shape[1] == 0 ||
+            shape[1] > std::numeric_limits<int>::max()) {
+            throw std::invalid_argument("LightGlue requires stacked [2, N, D] inputs");
+        }
+        if (shape[1] > 0) {
+            if (capacity_ > 0 && capacity_ != shape[1]) {
+                throw std::invalid_argument("LightGlue input keypoint capacities differ");
+            }
+            capacity_ = static_cast<int>(shape[1]);
+        }
+    }
 }
 
 int LightGlue::descriptor_dim() const {
@@ -30,31 +51,44 @@ Matches LightGlue::match(const Features& feats0, const Features& feats1) const {
     if (!model_.loaded()) {
         throw std::runtime_error("load_model() must be called before match()");
     }
+    if (feats0.size() == 0 || feats1.size() == 0) {
+        return {cv::Mat(0, 2, CV_32S), {}};
+    }
     const int expected_dim = descriptor_dim();
-    if (expected_dim > 0 && feats0.descriptor_dim() != expected_dim) {
+    if ((expected_dim > 0 && feats0.descriptor_dim() != expected_dim) ||
+        feats0.descriptor_dim() != feats1.descriptor_dim()) {
         throw std::invalid_argument(
             "LightGlue model expects " + std::to_string(expected_dim) + "-dim descriptors, got " +
             std::to_string(feats0.descriptor_dim()) +
             "; use a matching extractor model or the MNN matcher");
     }
-    if (feats0.size() != feats1.size()) {
-        throw std::invalid_argument(
-            "LightGlue models in this demo expect the same keypoint count for both images");
-    }
-    const int num_keypoints = feats0.size();
+    const int num_keypoints = capacity_ > 0 ? capacity_ : std::max(feats0.size(), feats1.size());
     const int descriptor_dim = feats0.descriptor_dim();
 
     // (2, N, 2) keypoints and (2, N, D) descriptors, stacked image0 then image1.
-    std::vector<float> keypoints(static_cast<size_t>(2 * num_keypoints * 2));
-    std::vector<float> descriptors(static_cast<size_t>(2 * num_keypoints * descriptor_dim));
+    std::vector<float> keypoints(static_cast<size_t>(2) * num_keypoints * 2, 0.0f);
+    std::vector<float> descriptors(static_cast<size_t>(2) * num_keypoints * descriptor_dim, 0.0f);
+    const int counts[2] = {feats0.size(), feats1.size()};
     const cv::Mat kpts_list[2] = {feats0.keypoints_norm, feats1.keypoints_norm};
     const cv::Mat desc_list[2] = {feats0.descriptors, feats1.descriptors};
     for (int image = 0; image < 2; ++image) {
-        std::copy_n(kpts_list[image].ptr<float>(), static_cast<size_t>(num_keypoints * 2),
-                    keypoints.data() + static_cast<size_t>(image) * num_keypoints * 2);
-        std::copy_n(
-            desc_list[image].ptr<float>(), static_cast<size_t>(num_keypoints * descriptor_dim),
-            descriptors.data() + static_cast<size_t>(image) * num_keypoints * descriptor_dim);
+        const cv::Mat& kpts = kpts_list[image];
+        const cv::Mat& desc = desc_list[image];
+        if (counts[image] > num_keypoints || kpts.dims != 2 || kpts.type() != CV_32F ||
+            kpts.rows != counts[image] || kpts.cols != 2 || desc.dims != 2 ||
+            desc.type() != CV_32F || desc.rows != counts[image] ||
+            desc.cols != descriptor_dim || descriptor_dim <= 0 ||
+            !cv::checkRange(kpts) || !cv::checkRange(desc)) {
+            throw std::invalid_argument(
+                "LightGlue requires finite [N,2] keypoints and [N,D] descriptors within model capacity");
+        }
+        // Copy rows individually because callers can pass non-contiguous cv::Mat views.
+        for (int row = 0; row < counts[image]; ++row) {
+            const size_t offset = static_cast<size_t>(image) * num_keypoints + row;
+            std::copy_n(kpts.ptr<float>(row), 2, keypoints.data() + offset * 2);
+            std::copy_n(desc.ptr<float>(row), descriptor_dim,
+                        descriptors.data() + offset * descriptor_dim);
+        }
     }
 
     // Bind inputs by name: "desc*" gets descriptors, "keypoints"/"kpts*" gets keypoints.
@@ -71,28 +105,35 @@ Matches LightGlue::match(const Features& feats0, const Features& feats1) const {
     }
     const std::vector<Ort::Value> outputs = model_.run(inputs);
 
-    const std::vector<int64_t> shape = tensor_shape(outputs[0]);
-    cv::Mat scores(static_cast<int>(shape[1]), static_cast<int>(shape[2]), CV_32F);
-    std::copy_n(outputs[0].GetTensorData<float>(), static_cast<size_t>(shape[1] * shape[2]),
-                scores.ptr<float>());
+    if (outputs.size() != 1 ||
+        tensor_shape(outputs[0]) != std::vector<int64_t>{1, num_keypoints, num_keypoints}) {
+        throw std::runtime_error("LightGlue output must be [1, N, N] log assignment scores");
+    }
+    cv::Mat scores(feats0.size(), feats1.size(), CV_32F);
+    const float* values = outputs[0].GetTensorData<float>();
+    for (int row = 0; row < scores.rows; ++row) {
+        std::copy_n(values + static_cast<size_t>(row) * num_keypoints, scores.cols,
+                    scores.ptr<float>(row));
+    }
     return postprocess(scores);
 }
 
 Matches LightGlue::postprocess(const cv::Mat& scores) const {
     const int num_keypoints = scores.rows;
+    const int num_candidates = scores.cols;
 
     // Image 0 -> image 1: best column per row, and the reverse.
     std::vector<int> best_0to1(static_cast<size_t>(num_keypoints));
     std::vector<float> best_score_0to1(static_cast<size_t>(num_keypoints));
-    std::vector<int> best_1to0(static_cast<size_t>(num_keypoints));
+    std::vector<int> best_1to0(static_cast<size_t>(num_candidates));
     for (int row = 0; row < num_keypoints; ++row) {
         const float* row_ptr = scores.ptr<float>(row);
         const int best =
-            static_cast<int>(std::max_element(row_ptr, row_ptr + num_keypoints) - row_ptr);
+            static_cast<int>(std::max_element(row_ptr, row_ptr + num_candidates) - row_ptr);
         best_0to1[static_cast<size_t>(row)] = best;
         best_score_0to1[static_cast<size_t>(row)] = row_ptr[best];
     }
-    for (int col = 0; col < num_keypoints; ++col) {
+    for (int col = 0; col < num_candidates; ++col) {
         int best_row = 0;
         float best_value = scores.at<float>(0, col);
         for (int row = 1; row < num_keypoints; ++row) {

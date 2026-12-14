@@ -11,6 +11,7 @@
 #define FEATURES_BASE_H
 
 #include <string>
+#include <mutex>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -67,11 +68,14 @@ public:
     /// Load the ONNX model and read input C / H / W from its input shape [B, C, H, W].
     void load_model(const std::string& model_path, const std::string& provider, int num_threads);
 
-    /// Full pipeline for one BGR image: preprocess -> inference -> postprocess.
+    /// Full pipeline for one BGR image. Calls and model reloads are serialized per instance.
     Features extract(const cv::Mat& image_bgr) const;
 
     /// Last model inference time (ms), updated by inference()
-    double last_inference_ms() const { return last_inference_ms_; }
+    double last_inference_ms() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return last_inference_ms_;
+    }
 
 protected:
     /// Run ONNX inference using pre-allocated input buffer; returns all model outputs.
@@ -83,6 +87,9 @@ protected:
                                                             const ImageMeta& meta) const = 0;
     virtual cv::Mat normalize_keypoints(const cv::Mat& keypoints, const ImageMeta& meta) const = 0;
 
+    /// Validate model-specific input requirements after the common shape checks.
+    virtual void validate_input_shape() const {}
+
     int input_c_ = 0;
     int input_h_ = 0;
     int input_w_ = 0;
@@ -92,6 +99,7 @@ protected:
     // Pre-allocated input buffer and tensor to avoid repeated CreateTensor calls
     mutable std::vector<float> input_buffer_;
     mutable std::vector<Ort::Value> input_tensor_;
+    mutable std::mutex mutex_;
 
 private:
     OrtModel model_;

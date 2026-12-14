@@ -13,6 +13,7 @@
 #include <filesystem>  // NOLINT(build/c++17)
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include <opencv2/imgcodecs.hpp>
@@ -32,6 +33,12 @@ cv::Mat read_image(const std::string& path) {
     cv::Mat image = cv::imread(path, cv::IMREAD_COLOR);
     if (image.empty()) throw std::runtime_error("Could not read image: " + path);
     return image;
+}
+
+void save_image(const std::filesystem::path& path, const cv::Mat& image) {
+    if (!cv::imwrite(path.string(), image)) {
+        throw std::runtime_error("Could not write image: " + path.string());
+    }
 }
 
 struct FrameResult {
@@ -122,15 +129,16 @@ FrameResult run_descriptor_pipeline(const Config& cfg, const cv::Mat& image0, co
                 << std::endl;
 
     if (const auto* sp = dynamic_cast<const SuperPoint*>(extractor.get())) {
+        const auto profile = sp->postprocess_profile();
         std::cout << "\npostprocess breakdown (" << cfg.pipeline.extractor << "):" << std::endl;
-        std::cout << "  copy score map    : " << sp->break_copy_ms_ << " ms" << std::endl;
-        std::cout << "  greedy NMS        : " << sp->break_nms_ms_ << " ms" << std::endl;
-        std::cout << "  collect + sort    : " << sp->break_pick_ms_ << " ms" << std::endl;
-        std::cout << "  descriptor sample : " << sp->break_desc_ms_ << " ms" << std::endl;
-        std::cout << "    shape           : " << sp->break_desc_shape_ << std::endl;
-        std::cout << "    gather          : " << sp->break_desc_gather_ms_ << " ms" << std::endl;
-        std::cout << "    transpose       : " << sp->break_desc_transpose_ms_ << " ms" << std::endl;
-        std::cout << "    L2 norm         : " << sp->break_desc_norm_ms_ << " ms" << std::endl;
+        std::cout << "  copy score map    : " << profile.copy_ms << " ms" << std::endl;
+        std::cout << "  greedy NMS        : " << profile.nms_ms << " ms" << std::endl;
+        std::cout << "  collect + sort    : " << profile.pick_ms << " ms" << std::endl;
+        std::cout << "  descriptor sample : " << profile.desc_ms << " ms" << std::endl;
+        std::cout << "    shape           : " << profile.shape << std::endl;
+        std::cout << "    gather          : " << profile.gather_ms << " ms" << std::endl;
+        std::cout << "    transpose       : " << profile.transpose_ms << " ms" << std::endl;
+        std::cout << "    L2 norm         : " << profile.norm_ms << " ms" << std::endl;
     }
 
     return {std::move(pairs), std::move(homography)};
@@ -238,13 +246,13 @@ int main(int argc, char** argv) {
         const std::filesystem::path out_dir = std::filesystem::path(cfg.io.output_dir) /
                                                 pipeline_name;
         std::filesystem::create_directories(out_dir);
-        cv::imwrite(out_dir / "matches.jpg",
+        save_image(out_dir / "matches.jpg",
                     draw_matches(image0, image1, inliers.pts0, inliers.pts1));
-        cv::imwrite(out_dir / "keypoints.jpg",
+        save_image(out_dir / "keypoints.jpg",
                     draw_keypoint_pair(image0, image1, inliers.pts0, inliers.pts1));
         cv::Mat warped;
         cv::warpPerspective(image1, warped, homography.H, image0.size());
-        cv::imwrite(out_dir / "warped_right.jpg", warped);
+        save_image(out_dir / "warped_right.jpg", warped);
         std::cout << "Saved to " << out_dir.string() << "/" << std::endl;
     } catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << std::endl;

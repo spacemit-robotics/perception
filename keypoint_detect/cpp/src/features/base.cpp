@@ -5,8 +5,12 @@
 
 #include "features/base.h"
 
+#include <algorithm>
 #include <chrono>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr size_t kImageRank = 4;  // [B, C, H, W]
@@ -18,18 +22,30 @@ std::vector<int64_t> tensor_shape(const Ort::Value& value) {
 
 void FeatureExtractor::load_model(const std::string& model_path, const std::string& provider,
                                     int num_threads) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    model_ = OrtModel{};
+    input_tensor_.clear();
+    input_buffer_.clear();
+    input_c_ = input_h_ = input_w_ = 0;
     model_.load(model_path, provider, num_threads);
     const std::vector<int64_t> shape = model_.input_shape(0);
-    if (shape.size() != kImageRank || shape[1] <= 0 || shape[2] <= 0 || shape[3] <= 0) {
+    if (shape.size() != kImageRank || shape[0] != 1 || shape[1] <= 0 || shape[2] <= 0 ||
+        shape[3] <= 0 || shape[1] > std::numeric_limits<int>::max() ||
+        shape[2] > std::numeric_limits<int>::max() || shape[3] > std::numeric_limits<int>::max()) {
         throw std::runtime_error(model_path +
-                                ": expected a static [B, C, H, W] image input shape");
+                                ": expected a static [1, C, H, W] image input shape");
+    }
+    if (shape[2] > std::numeric_limits<int>::max() / shape[3] / shape[1]) {
+        throw std::runtime_error(model_path + ": image input is too large for pixel indexing");
     }
     input_c_ = static_cast<int>(shape[1]);
     input_h_ = static_cast<int>(shape[2]);
     input_w_ = static_cast<int>(shape[3]);
 
+    validate_input_shape();
+
     // Pre-allocate input buffer and create reusable tensor
-    const size_t input_size = static_cast<size_t>(input_c_ * input_h_ * input_w_);
+    const size_t input_size = static_cast<size_t>(input_c_) * input_h_ * input_w_;
     input_buffer_.resize(input_size);
 
     auto memory_info = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
@@ -43,6 +59,12 @@ void FeatureExtractor::load_model(const std::string& model_path, const std::stri
 std::vector<Ort::Value> FeatureExtractor::inference(const std::vector<float>& input_tensor) const {
     if (!model_.loaded()) {
         throw std::runtime_error("load_model() must be called before inference()");
+    }
+
+    if (input_tensor.size() != input_buffer_.size()) {
+        throw std::invalid_argument("preprocess() produced " + std::to_string(input_tensor.size()) +
+                                    " values, but the model requires " +
+                                    std::to_string(input_buffer_.size()));
     }
 
     auto c0 = std::chrono::high_resolution_clock::now();
@@ -59,6 +81,10 @@ std::vector<Ort::Value> FeatureExtractor::inference(const std::vector<float>& in
 }
 
 Features FeatureExtractor::extract(const cv::Mat& image_bgr) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (input_tensor_.empty()) {
+        throw std::runtime_error("load_model() must succeed before extract()");
+    }
     if (image_bgr.empty() || image_bgr.type() != CV_8UC3) {
         throw std::invalid_argument("extract() expects a non-empty 8-bit BGR image");
     }

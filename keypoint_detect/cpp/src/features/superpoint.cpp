@@ -99,7 +99,18 @@ void greedy_nms(const float* scores, int h, int w, int radius, float threshold, 
 }  // namespace
 
 SuperPoint::SuperPoint(int num_keypoints, int nms_radius, int remove_borders)
-    : num_keypoints_(num_keypoints), nms_radius_(nms_radius), remove_borders_(remove_borders) {}
+    : num_keypoints_(num_keypoints), nms_radius_(nms_radius), remove_borders_(remove_borders) {
+    if (nms_radius < 0 || remove_borders < 0) {
+        throw std::invalid_argument("SuperPoint requires non-negative NMS radius and border size");
+    }
+}
+
+void SuperPoint::validate_input_shape() const {
+    if (input_c_ != 1) {
+        throw std::runtime_error("SuperPoint model must have a grayscale [1, 1, H, W] input, got " +
+                                std::to_string(input_c_) + " channels");
+    }
+}
 
 InputTensor SuperPoint::preprocess(const cv::Mat& image_bgr) const {
     cv::Mat resized;
@@ -126,7 +137,9 @@ RawFeatures SuperPoint::postprocess(const std::vector<Ort::Value>& outputs) cons
     }
     const std::vector<int64_t> score_shape = tensor_shape(outputs[0]);
     const std::vector<int64_t> desc_shape = tensor_shape(outputs[1]);
-    if (score_shape.size() != 3 || score_shape[0] != 1) {
+    if (score_shape.size() != 3 || score_shape[0] != 1 || score_shape[1] <= 0 ||
+        score_shape[2] <= 0 || desc_shape.size() != 4 || desc_shape[0] != 1 ||
+        desc_shape[1] <= 0 || desc_shape[2] <= 0 || desc_shape[3] <= 0) {
         throw std::runtime_error("SuperPoint scores must have shape (1, H, W)");
     }
     const int map_h = static_cast<int>(score_shape[1]);
@@ -279,6 +292,7 @@ std::vector<cv::Point2d> SuperPoint::keypoints_to_original(const cv::Mat& keypoi
 }
 
 cv::Mat SuperPoint::normalize_keypoints(const cv::Mat& keypoints, const ImageMeta& /*meta*/) const {
+    if (keypoints.empty()) return cv::Mat(0, 2, CV_32F);
     cv::Mat normalized;
     keypoints.convertTo(normalized, CV_32F);
     normalized.col(0) = normalized.col(0) * (2.0f / static_cast<float>(input_w_)) - 1.0f;

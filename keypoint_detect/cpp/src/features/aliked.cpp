@@ -8,8 +8,16 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include <opencv2/imgproc.hpp>
+
+void Aliked::validate_input_shape() const {
+    if (input_c_ != 3) {
+        throw std::runtime_error("ALIKED model must have an RGB [1, 3, H, W] input, got " +
+                                std::to_string(input_c_) + " channels");
+    }
+}
 
 InputTensor Aliked::preprocess(const cv::Mat& image_bgr) const {
     const int orig_w = image_bgr.cols;
@@ -60,8 +68,12 @@ RawFeatures Aliked::postprocess(const std::vector<Ort::Value>& outputs) const {
     }
     const std::vector<int64_t> kpt_shape = tensor_shape(outputs[0]);
     const std::vector<int64_t> desc_shape = tensor_shape(outputs[1]);
-    if (kpt_shape.size() != 3 || kpt_shape[0] != 1) {
-        throw std::runtime_error("ALIKED keypoints must have shape (1, N, 2)");
+    const std::vector<int64_t> score_shape = tensor_shape(outputs[2]);
+    if (kpt_shape.size() != 3 || kpt_shape[0] != 1 || kpt_shape[2] != 2 || kpt_shape[1] < 0 ||
+        desc_shape.size() != 3 || desc_shape[0] != 1 || desc_shape[1] != kpt_shape[1] ||
+        desc_shape[2] <= 0 || score_shape.size() != 2 || score_shape[0] != 1 ||
+        score_shape[1] != kpt_shape[1]) {
+        throw std::runtime_error("ALIKED outputs must be [1,N,2] keypoints, [1,N,D] descriptors and [1,N] scores");
     }
     const int num_keypoints = static_cast<int>(kpt_shape[1]);
     const int descriptor_dim = static_cast<int>(desc_shape[2]);

@@ -188,7 +188,7 @@ cmake --build build -j
 ./models/traqpoint/download.sh
 ```
 
-也可显式提供本地模型路径或其他 HTTPS URL：`./models/traqpoint/download.sh /path/to/model.onnx`。目标文件已存在时脚本不会覆盖。
+也可显式提供本地模型路径或其他 HTTPS URL，运行 `./models/traqpoint/download.sh /path/to/model.onnx`。
 
 切换到 TraqPoint + 双向 softmax 匹配：
 
@@ -250,7 +250,9 @@ Saved to output/superpoint_lightglue/
 
 ## SLiM 图像对匹配
 
-在项目根目录运行以下命令，从 [SpaceMIT 模型归档](https://archive.spacemit.com/spacemit-ai/model_zoo/vision/slim/) 下载四个 FP16 ONNX 模型到 `models/slim/`。模型不纳入 Git，已有的非空文件会跳过。如需离线安装，可运行 `./models/slim/download.sh /path/to/local/slim`，传入存放这四个模型的本地目录。
+在项目根目录运行以下命令，下载四个 FP16 ONNX 模型到 `models/slim/`。如需离线安装，可运行 `./models/slim/download.sh /path/to/local/slim`，传入存放这四个模型的本地目录。[SpaceMIT 模型归档](https://archive.spacemit.com/spacemit-ai/model_zoo/vision/slim/)
+
+网络下载按 `models/checksums.sha256` 校验文件，包括目标目录中已有的模型。校验失败的文件会重新获取。下载使用同目录临时文件，校验通过后原子替换目标文件。网络传输失败最多重试 5 次。SLiM 会继续尝试其余模型，并在有文件失败时返回非零状态，重跑命令可补齐失败项。网络模型的校验表固定当前参考导出版本，更新模型导出时需同步校验表。SLiM 离线安装会比较源文件与目标文件的校验和，以支持本地导出版本。
 
 ```bash
 ./models/slim/download.sh
@@ -340,11 +342,26 @@ PointPairs inliers = select_pairs(pairs, h.inliers);
 
 所有错误都通过 `std::exception` 抛出，例如模型文件不存在、配置缺项、匹配数少于 4 个。
 
+同一提取器实例的 `extract()`、`load_model()` 和计时访问接口通过互斥锁同步。每次调用的计时可从返回的 `Features` 读取，SuperPoint 的后处理明细通过 `postprocess_profile()` 获取快照。直接访问旧版公开诊断字段的调用方须与 `extract()` 做外部同步。LightGlue 按模型容量补零，并只在真实关键点对应的分数子矩阵上选取匹配。关键点数量超过模型容量时会报错。
+
+### 回归测试
+
+准备 SuperPoint 和配套 depth1 LightGlue 模型后，可运行以下命令。下载故障测试使用 Python 标准库、`curl` 和 `openssl` 创建本机 HTTPS 服务。
+
+```bash
+cmake -S cpp -B cpp/build -DBUILD_TESTING=ON
+cmake --build cpp/build -j4
+KEYPOINT_TEST_PROVIDER=SpaceMITExecutionProvider ctest --test-dir cpp/build --output-on-failure
+```
+
+`KEYPOINT_TEST_PROVIDER` 默认使用 `CPUExecutionProvider`。测试覆盖模型通道误配置、输入缓冲区长度、并发提取、空白图像、不同关键点数匹配、下载故障恢复以及三张可视化文件的写入失败。
+
 ## 添加新方法
 
 **新增特征提取器**
 
-1. 在 `include/features/`、`src/features/` 下新建一个类，继承 `FeatureExtractor`，实现以下 4 个方法：
+1. 在 `include/features/`、`src/features/` 下新建一个类，继承 `FeatureExtractor`，实现以下方法：
+   - `validate_input_shape` 验证该提取器要求的输入通道和尺寸
    - `preprocess`：BGR 图像 → 模型输入张量，同时记录坐标变换参数 `ImageMeta`
    - `postprocess`：模型输出 → 模型输入分辨率下的关键点、得分、描述子
    - `keypoints_to_original`：模型坐标 → 原图坐标

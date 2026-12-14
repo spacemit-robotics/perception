@@ -1,18 +1,13 @@
 #!/bin/bash
 # Download ALIKED extractor and its LightGlue matcher models from SpaceMIT model zoo.
 # Run from anywhere; files are written next to this script.
-set -e
+set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$DIR/../download_common.sh"
 BASE_ALIKED="https://archive.spacemit.com/spacemit-ai/model_zoo/vision/aliked"
 
 download() {
-    local url="$1" dst="$2"
-    if [ -f "$dst" ]; then
-        echo "already exists, skipping: $(basename "$dst")"
-    else
-        echo "downloading: $(basename "$dst")"
-        curl -fL --progress-bar -o "$dst" "$url"
-    fi
+    download_model "$1" "$2"
 }
 
 # ALIKED extractor variants

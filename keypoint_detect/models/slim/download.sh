@@ -2,6 +2,7 @@
 # Download the SLiM ONNX models from the SpaceMIT model archive, or install a local export.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
+source "$DIR/../download_common.sh"
 BASE_URL="https://archive.spacemit.com/spacemit-ai/model_zoo/vision/slim"
 SOURCE="${1:-}"
 if [[ $# -gt 1 ]]; then
@@ -15,32 +16,16 @@ models=(
     slim_coarse_640x640_k512.fp16.onnx
     slim_refine_640x640.fp16.onnx
 )
-if [[ -n "$SOURCE" ]]; then
-    for model in "${models[@]}"; do
-        if [[ ! -s "$DIR/$model" && ! -s "$SOURCE/$model" ]]; then
-            printf 'Missing model: %s\n' "$SOURCE/$model" >&2
-            exit 1
-        fi
-    done
-fi
+status=0
 for model in "${models[@]}"; do
     dst="$DIR/$model"
-    if [[ -s "$dst" ]]; then
-        printf 'Already exists: %s\n' "$dst"
-        continue
-    fi
-    tmp="$(mktemp "$dst.XXXXXX")"
-    trap 'rm -f -- "$tmp"' EXIT
     if [[ -n "$SOURCE" ]]; then
-        cp -- "$SOURCE/$model" "$tmp"
+        source_model="$SOURCE/$model"
     else
-        curl --proto '=https' --proto-redir '=https' -fL --progress-bar -o "$tmp" -- "$BASE_URL/$model"
+        source_model="$BASE_URL/$model"
     fi
-    if [[ ! -s "$tmp" ]]; then
-        printf 'Empty model: %s\n' "$model" >&2
-        exit 1
+    if ! download_model "$source_model" "$dst"; then
+        status=1
     fi
-    mv -- "$tmp" "$dst"
-    trap - EXIT
-    printf 'Installed: %s\n' "$dst"
 done
+exit "$status"

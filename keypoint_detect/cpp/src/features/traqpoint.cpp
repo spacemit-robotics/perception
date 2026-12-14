@@ -126,10 +126,14 @@ TraqPoint::TraqPoint(int num_keypoints) : num_keypoints_(num_keypoints) {
     }
 }
 
-InputTensor TraqPoint::preprocess(const cv::Mat& image_bgr) const {
-    if (input_c_ != 3 || input_h_ < 32 || input_w_ < 32 || input_h_ % 32 || input_w_ % 32) {
+void TraqPoint::validate_input_shape() const {
+    if (input_c_ != 3 || input_h_ < 32 || input_w_ < 32 || input_h_ % 32 != 0 ||
+        input_w_ % 32 != 0) {
         throw std::runtime_error("TraqPoint model must have RGB input with H/W divisible by 32");
     }
+}
+
+InputTensor TraqPoint::preprocess(const cv::Mat& image_bgr) const {
     if (num_keypoints_ > input_h_ * input_w_) {
         throw std::invalid_argument("TraqPoint num_keypoints exceeds the number of input pixels");
     }

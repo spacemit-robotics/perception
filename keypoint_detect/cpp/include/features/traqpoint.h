@@ -16,6 +16,8 @@ public:
     explicit TraqPoint(int num_keypoints = 4096);
 
 protected:
+    void validate_input_shape() const override;
+
     InputTensor preprocess(const cv::Mat& image_bgr) const override;
     RawFeatures postprocess(const std::vector<Ort::Value>& outputs) const override;
     std::vector<cv::Point2d> keypoints_to_original(const cv::Mat& keypoints,

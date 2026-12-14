@@ -10,6 +10,9 @@
 #ifndef SUPERPOINT_H
 #define SUPERPOINT_H
 
+#include <string>
+#include <vector>
+
 #include "features/base.h"
 
 class SuperPoint : public FeatureExtractor {
@@ -17,6 +20,8 @@ public:
     SuperPoint(int num_keypoints, int nms_radius, int remove_borders);
 
 protected:
+    void validate_input_shape() const override;
+
     /// BGR image -> (1, 1, H, W) grayscale tensor in [0, 1] (direct resize).
     InputTensor preprocess(const cv::Mat& image_bgr) const override;
 
@@ -54,7 +59,21 @@ private:
     mutable std::vector<float> sample_buf_;
 
 public:
-    // Breakdown of the last postprocess() call, for the timing report.
+    struct PostprocessProfile {
+        double copy_ms, nms_ms, pick_ms, desc_ms;
+        double gather_ms, transpose_ms, norm_ms;
+        std::string shape;
+    };
+
+    PostprocessProfile postprocess_profile() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return {break_copy_ms_, break_nms_ms_, break_pick_ms_, break_desc_ms_,
+                break_desc_gather_ms_, break_desc_transpose_ms_, break_desc_norm_ms_,
+                break_desc_shape_};
+    }
+
+    // Legacy fields require caller synchronization with extract().
+    // postprocess_profile() provides a synchronized snapshot for concurrent callers.
     mutable double break_copy_ms_ = 0.0;  ///< copy the score map out of the ORT output
     mutable double break_nms_ms_ = 0.0;   ///< greedy NMS
     mutable double break_pick_ms_ = 0.0;  ///< collect + sort kept keypoints

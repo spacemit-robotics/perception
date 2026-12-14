@@ -68,3 +68,18 @@ endif()
 # Usage example.
 add_executable(demo test/main.cpp)
 target_link_libraries(demo PRIVATE keypoint)
+
+option(BUILD_TESTING "Build keypoint regression tests (requires downloaded models)" OFF)
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Threads REQUIRED)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(regression test/regression.cpp)
+    target_link_libraries(regression PRIVATE keypoint Threads::Threads)
+    foreach(case channels buffer concurrency empty lightglue)
+        add_test(NAME ${case} COMMAND regression ${case} "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    endforeach()
+    add_test(NAME downloads COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/test/test_downloads.py")
+    add_test(NAME output_errors COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/test_output_errors.py" $<TARGET_FILE:demo>)
+endif()

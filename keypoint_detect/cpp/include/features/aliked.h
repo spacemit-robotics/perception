@@ -10,6 +10,8 @@
 #ifndef ALIKED_H
 #define ALIKED_H
 
+#include <vector>
+
 #include "features/base.h"
 
 class Aliked : public FeatureExtractor {
@@ -17,6 +19,8 @@ public:
     Aliked() = default;
 
 protected:
+    void validate_input_shape() const override;
+
     /// BGR image -> (1, 3, H, W) RGB tensor in [0, 1] (aspect-preserving letterbox).
     InputTensor preprocess(const cv::Mat& image_bgr) const override;
 

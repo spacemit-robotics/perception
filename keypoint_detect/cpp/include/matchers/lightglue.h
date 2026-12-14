@@ -31,6 +31,7 @@ private:
     Matches postprocess(const cv::Mat& scores) const;
 
     double filter_threshold_;
+    int capacity_ = -1;
     OrtModel model_;
 };
 
