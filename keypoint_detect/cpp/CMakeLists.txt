@@ -12,8 +12,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     message(STATUS "CMAKE_BUILD_TYPE not set, defaulting to Release")
 endif()
 
-# Dependency locations; override with -D<VAR>=<path>.
-# set(OpenCV_DIR "/root/c_envs/opencv/opencv5_install/lib/cmake/opencv5" CACHE PATH "")
+# Use system dependencies by default. Override standalone installs with -D<VAR>=<path>.
 set(ONNXRUNTIME_DIR "/usr" CACHE PATH "")
 
 find_package(OpenCV 5 REQUIRED COMPONENTS core imgproc imgcodecs geometry)
