@@ -86,6 +86,8 @@ Per frame (one extract, superpoint):
 
 ### SLiM 图像对性能
 
+以下基准来自旧版按窗口分配细匹配预算的实现。当前版本在所有窗口中按置信度选择最多 `slim.max_fine_matches` 个候选，匹配数和耗时会随之变化。
+
 实测环境：SpaceMIT X100、SpaceMIT EP、4 线程、Release `-O3`。样例为 `assets/1.jpg` 和 `assets/3.jpg`，使用 640×640 的 FP16 ONNX 模型，每张图最多 512 个粗匹配候选点。完整流程预热 3 次后测量 5 次取平均。每次处理整对图像，不缓存参考帧特征；总耗时包含双图预处理、匹配和 MAGSAC++ 单应性估计，不含读图、图像映射和保存，不能与上面的流式单帧 FPS 直接比较。
 
 | `slim.refine` | 匹配耗时 | H 估计 | 每图像对合计 | 图像对/秒 | 匹配数 | MAGSAC++ 内点数 |
@@ -297,7 +299,9 @@ pipeline:
 
 ## 在代码中调用
 
-完整示例见 [cpp/test/main.cpp](cpp/test/main.cpp)。SLiM 路径包含 `matchers/slim.h`，通过 `create_slim_matcher(cfg)->match(image0, image1)` 直接得到 `PointPairs`。描述子流程的调用如下：
+默认配置使用 SLiM。包含 `matchers/slim.h` 后，调用 `create_slim_matcher(cfg)->match(image0, image1)` 可直接得到 `PointPairs`。[完整示例](cpp/test/main.cpp)
+
+下面的描述子示例使用 SuperPoint 和 LightGlue。先在 `keypoint_detect/` 下运行 `bash models/superpoint/download.sh`，再将 `config/config.yaml` 的 `pipeline.extractor` 设为 `superpoint`、`pipeline.matcher` 设为 `lightglue`。从 `cpp/` 目录运行示例，以便解析相对路径。
 
 ```cpp
 #include "config.h"
@@ -342,11 +346,13 @@ PointPairs inliers = select_pairs(pairs, h.inliers);
 
 所有错误都通过 `std::exception` 抛出，例如模型文件不存在、配置缺项、匹配数少于 4 个。
 
-同一提取器实例的 `extract()`、`load_model()` 和计时访问接口通过互斥锁同步。每次调用的计时可从返回的 `Features` 读取，SuperPoint 的后处理明细通过 `postprocess_profile()` 获取快照。直接访问旧版公开诊断字段的调用方须与 `extract()` 做外部同步。LightGlue 按模型容量补零，并只在真实关键点对应的分数子矩阵上选取匹配。关键点数量超过模型容量时会报错。
+同一提取器实例的 `extract()`、`load_model()` 和计时访问接口通过互斥锁同步。每次调用的计时可从返回的 `Features` 读取，SuperPoint 的后处理明细通过 `postprocess_profile()` 获取快照。直接访问旧版公开诊断字段的调用方须与 `extract()` 做外部同步。
+
+仓库的 LightGlue 模型要求两侧各有 512 个真实关键点。任一侧点数不足时，使用真实描述子做双向最近邻匹配（MNN），分数为余弦相似度。该回退路径使用默认 MNN 参数，跳过 LightGlue 置信度阈值。任一侧为空时返回空匹配。两侧均非空且点数超过固定容量时会报错。
 
 ### 回归测试
 
-准备 SuperPoint 和配套 depth1 LightGlue 模型后，可运行以下命令。下载故障测试使用 Python 标准库、`curl` 和 `openssl` 创建本机 HTTPS 服务。
+在 `keypoint_detect/` 下运行 `bash models/superpoint/download.sh` 和 `bash models/slim/download.sh` 准备模型后，可执行以下测试。下载故障测试使用 Python 标准库、`curl` 和 `openssl` 创建本机 HTTPS 服务。
 
 ```bash
 cmake -S cpp -B cpp/build -DBUILD_TESTING=ON

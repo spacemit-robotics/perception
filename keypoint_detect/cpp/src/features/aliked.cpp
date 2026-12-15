@@ -24,8 +24,8 @@ InputTensor Aliked::preprocess(const cv::Mat& image_bgr) const {
     const int orig_h = image_bgr.rows;
     const double scale = std::min(static_cast<double>(input_w_) / orig_w,
                                     static_cast<double>(input_h_) / orig_h);
-    const int new_w = static_cast<int>(std::round(orig_w * scale));
-    const int new_h = static_cast<int>(std::round(orig_h * scale));
+    const int new_w = std::clamp(static_cast<int>(std::round(orig_w * scale)), 1, input_w_);
+    const int new_h = std::clamp(static_cast<int>(std::round(orig_h * scale)), 1, input_h_);
     const int pad_left = (input_w_ - new_w) / 2;
     const int pad_top = (input_h_ - new_h) / 2;
 
@@ -54,8 +54,8 @@ InputTensor Aliked::preprocess(const cv::Mat& image_bgr) const {
     }
     input.meta.orig_w = orig_w;
     input.meta.orig_h = orig_h;
-    input.meta.scale_x = scale;
-    input.meta.scale_y = scale;
+    input.meta.scale_x = static_cast<double>(new_w) / orig_w;
+    input.meta.scale_y = static_cast<double>(new_h) / orig_h;
     input.meta.pad_left = pad_left;
     input.meta.pad_top = pad_top;
     return input;

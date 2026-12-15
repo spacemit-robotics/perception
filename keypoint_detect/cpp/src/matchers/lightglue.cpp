@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "matchers/mnn.h"
+
 LightGlue::LightGlue(double filter_threshold) : filter_threshold_(filter_threshold) {
     if (!std::isfinite(filter_threshold) || filter_threshold < 0 || filter_threshold > 1) {
         throw std::invalid_argument("LightGlue filter threshold must be in [0, 1]");
@@ -65,9 +67,6 @@ Matches LightGlue::match(const Features& feats0, const Features& feats1) const {
     const int num_keypoints = capacity_ > 0 ? capacity_ : std::max(feats0.size(), feats1.size());
     const int descriptor_dim = feats0.descriptor_dim();
 
-    // (2, N, 2) keypoints and (2, N, D) descriptors, stacked image0 then image1.
-    std::vector<float> keypoints(static_cast<size_t>(2) * num_keypoints * 2, 0.0f);
-    std::vector<float> descriptors(static_cast<size_t>(2) * num_keypoints * descriptor_dim, 0.0f);
     const int counts[2] = {feats0.size(), feats1.size()};
     const cv::Mat kpts_list[2] = {feats0.keypoints_norm, feats1.keypoints_norm};
     const cv::Mat desc_list[2] = {feats0.descriptors, feats1.descriptors};
@@ -82,6 +81,17 @@ Matches LightGlue::match(const Features& feats0, const Features& feats1) const {
             throw std::invalid_argument(
                 "LightGlue requires finite [N,2] keypoints and [N,D] descriptors within model capacity");
         }
+    }
+    // These exports have no attention mask. Only run them on batches of real points.
+    if (counts[0] != num_keypoints || counts[1] != num_keypoints) {
+        return Mnn(std::nullopt, std::nullopt).match(feats0, feats1);
+    }
+
+    std::vector<float> keypoints(static_cast<size_t>(2) * num_keypoints * 2);
+    std::vector<float> descriptors(static_cast<size_t>(2) * num_keypoints * descriptor_dim);
+    for (int image = 0; image < 2; ++image) {
+        const cv::Mat& kpts = kpts_list[image];
+        const cv::Mat& desc = desc_list[image];
         // Copy rows individually because callers can pass non-contiguous cv::Mat views.
         for (int row = 0; row < counts[image]; ++row) {
             const size_t offset = static_cast<size_t>(image) * num_keypoints + row;
@@ -109,12 +119,8 @@ Matches LightGlue::match(const Features& feats0, const Features& feats1) const {
         tensor_shape(outputs[0]) != std::vector<int64_t>{1, num_keypoints, num_keypoints}) {
         throw std::runtime_error("LightGlue output must be [1, N, N] log assignment scores");
     }
-    cv::Mat scores(feats0.size(), feats1.size(), CV_32F);
-    const float* values = outputs[0].GetTensorData<float>();
-    for (int row = 0; row < scores.rows; ++row) {
-        std::copy_n(values + static_cast<size_t>(row) * num_keypoints, scores.cols,
-                    scores.ptr<float>(row));
-    }
+    cv::Mat scores(num_keypoints, num_keypoints, CV_32F);
+    std::copy_n(outputs[0].GetTensorData<float>(), scores.total(), scores.ptr<float>());
     return postprocess(scores);
 }
 

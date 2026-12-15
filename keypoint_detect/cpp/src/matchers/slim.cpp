@@ -6,11 +6,14 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 #include <cstdint>
 
 #include <opencv2/imgproc.hpp>
+
+#include "slim_output.h"
 
 namespace {
 
@@ -56,7 +59,37 @@ struct FineCandidate {
     int offset1;
 };
 
+std::string shape_string(const std::vector<int64_t>& shape) {
+    std::ostringstream stream;
+    stream << '[';
+    for (size_t i = 0; i < shape.size(); ++i) {
+        if (i > 0) stream << ',';
+        stream << shape[i];
+    }
+    stream << ']';
+    return stream.str();
+}
+
 }  // namespace
+
+const float* slim_detail::float_matrix_output(const std::vector<Ort::Value>& outputs, const char* stage,
+                                            int64_t rows, int64_t cols) {
+    const std::vector<int64_t> expected{rows, cols};
+    const auto contract = [&] {
+        return std::string("SLiM ") + stage + " expected one FP32 " + shape_string(expected);
+    };
+    if (outputs.size() != 1) {
+        throw std::runtime_error(contract() + ", got " + std::to_string(outputs.size()) + " outputs");
+    }
+    if (!outputs.front().IsTensor()) throw std::runtime_error(contract() + ", got a non-tensor output");
+    const auto info = outputs.front().GetTensorTypeAndShapeInfo();
+    const auto shape = info.GetShape();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || shape != expected) {
+        throw std::runtime_error(contract() + ", got ONNX element type " +
+                                std::to_string(info.GetElementType()) + " " + shape_string(shape));
+    }
+    return outputs.front().GetTensorData<float>();
+}
 
 SlimMatcher::SlimMatcher(const SlimConfig& config, const RuntimeConfig& runtime)
     : config_(config) {
@@ -265,8 +298,7 @@ PointPairs SlimMatcher::match(const cv::Mat& image0, const cv::Mat& image1,
     coarse_inputs.push_back(OrtModel::make_tensor(valid1.get(), {capacity_}));
     const auto coarse_outputs = run(coarse_, coarse_inputs, &SlimProfile::coarse_ms);
     start = start_timer();
-    if (coarse_outputs.size() != 1) throw std::runtime_error("SLiM coarse model must return one confidence matrix");
-    const float* confidence = coarse_outputs[0].GetTensorData<float>();
+    const float* confidence = slim_detail::float_matrix_output(coarse_outputs, "coarse", capacity_, capacity_);
     std::vector<CoarsePair> coarse_pairs;
     for (size_t i = 0; i < indices0.size(); ++i) {
         for (size_t j = 0; j < indices1.size(); ++j) {
@@ -305,8 +337,6 @@ PointPairs SlimMatcher::match(const cv::Mat& image0, const cv::Mat& image1,
     const float fine_scale = 1.0f / std::sqrt(static_cast<float>(fine_channels));
     const float inverse_temperature = 1.0f / config_.fine_temperature;
     const size_t fine_plane = static_cast<size_t>(fine_h) * fine_w;
-    const int fine_top_k = std::min(static_cast<int>(config_.max_fine_matches /
-                                                    selected_coarse.size()), kWindowArea);
     std::vector<std::vector<float>> fine_confidences(selected_coarse.size(),
                                                     std::vector<float>(kWindowArea * kWindowArea));
     float max_fine_confidence = 0.0f;
@@ -367,37 +397,42 @@ PointPairs SlimMatcher::match(const cv::Mat& image0, const cv::Mat& image1,
     record(&SlimProfile::fine_score_ms, start);
     start = start_timer();
     const float fine_confidence_threshold = max_fine_confidence * config_.fine_threshold;
-    std::vector<float> input_points0;
-    std::vector<float> input_points1;
+    // One bounded heap across all coarse windows. Its front is the weakest retained match.
+    const auto stronger = [](const FineCandidate& a, const FineCandidate& b) {
+        if (a.confidence != b.confidence) return a.confidence > b.confidence;
+        if (a.coarse_index != b.coarse_index) return a.coarse_index < b.coarse_index;
+        if (a.offset0 != b.offset0) return a.offset0 < b.offset0;
+        return a.offset1 < b.offset1;
+    };
+    const size_t fine_limit = static_cast<size_t>(config_.max_fine_matches);
+    std::vector<FineCandidate> candidates;
     for (size_t match = 0; match < selected_coarse.size(); ++match) {
-        std::vector<FineCandidate> candidates;
-        candidates.reserve(kWindowArea * kWindowArea);
         for (int i = 0; i < kWindowArea; ++i) {
             for (int j = 0; j < kWindowArea; ++j) {
-                candidates.push_back({fine_confidences[match][static_cast<size_t>(i) * kWindowArea + j],
-                                        static_cast<int>(match), i, j});
+                const float score = fine_confidences[match][static_cast<size_t>(i) * kWindowArea + j];
+                if (!(score > fine_confidence_threshold)) continue;
+                const FineCandidate candidate{score, static_cast<int>(match), i, j};
+                if (candidates.size() == fine_limit) {
+                    if (!stronger(candidate, candidates.front())) continue;
+                    std::pop_heap(candidates.begin(), candidates.end(), stronger);
+                    candidates.pop_back();
+                }
+                candidates.push_back(candidate);
+                std::push_heap(candidates.begin(), candidates.end(), stronger);
             }
         }
-        std::partial_sort(candidates.begin(), candidates.begin() + fine_top_k, candidates.end(),
-                            [](const FineCandidate& a, const FineCandidate& b) {
-                                return a.confidence > b.confidence;
-                            });
-        candidates.resize(static_cast<size_t>(fine_top_k));
-        for (const FineCandidate& candidate : candidates) {
-            if (candidate.confidence <= fine_confidence_threshold) continue;
-            const int coarse_index = candidate.coarse_index;
-            const CoarsePair& coarse_pair = selected_coarse[static_cast<size_t>(coarse_index)];
-            const int candidate_cell0 = static_cast<int>(indices0[static_cast<size_t>(coarse_pair.index0)]);
-            const int candidate_cell1 = static_cast<int>(indices1[static_cast<size_t>(coarse_pair.index1)]);
-            const float x0 = static_cast<float>((candidate_cell0 % coarse_w) * 8 + candidate.offset0 % 8) + 0.5f;
-            const float y0 = static_cast<float>((candidate_cell0 / coarse_w) * 8 + candidate.offset0 / 8) + 0.5f;
-            const float x1 = static_cast<float>((candidate_cell1 % coarse_w) * 8 + candidate.offset1 % 8) + 0.5f;
-            const float y1 = static_cast<float>((candidate_cell1 / coarse_w) * 8 + candidate.offset1 / 8) + 0.5f;
-            input_points0.push_back(x0);
-            input_points0.push_back(y0);
-            input_points1.push_back(x1);
-            input_points1.push_back(y1);
-        }
+    }
+    std::sort_heap(candidates.begin(), candidates.end(), stronger);
+    std::vector<float> input_points0;
+    std::vector<float> input_points1;
+    for (const FineCandidate& candidate : candidates) {
+        const CoarsePair& pair = selected_coarse[candidate.coarse_index];
+        const int cell0 = static_cast<int>(indices0[pair.index0]);
+        const int cell1 = static_cast<int>(indices1[pair.index1]);
+        input_points0.push_back((cell0 % coarse_w) * kWindow + candidate.offset0 % kWindow + 0.5f);
+        input_points0.push_back((cell0 / coarse_w) * kWindow + candidate.offset0 / kWindow + 0.5f);
+        input_points1.push_back((cell1 % coarse_w) * kWindow + candidate.offset1 % kWindow + 0.5f);
+        input_points1.push_back((cell1 / coarse_w) * kWindow + candidate.offset1 / kWindow + 0.5f);
     }
 
     record(&SlimProfile::fine_filter_ms, start);
@@ -415,7 +450,7 @@ PointPairs SlimMatcher::match(const cv::Mat& image0, const cv::Mat& image1,
                                                     {static_cast<int64_t>(batch), 2}));
             const auto outputs = run(refine_, inputs, &SlimProfile::refine_ms);
             if (profile) ++profile->refine_batches;
-            const float* refined = outputs[0].GetTensorData<float>();
+            const float* refined = slim_detail::float_matrix_output(outputs, "refine", static_cast<int64_t>(batch), 2);
             std::copy_n(refined, batch * 2, refined_points1.data() + start * 2);
         }
         input_points1.swap(refined_points1);
