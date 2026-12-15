@@ -180,7 +180,7 @@ postprocess 内部（256×64×64 描述子图，512 个关键点）：
 
 ### 目标板系统依赖
 
-在已配置 Bianbu / SpaceMIT 软件源的 K3 目标板上安装系统依赖。
+在已配置 Bianbu / SpaceMIT 软件源的 K3 目标板上安装系统依赖。OpenCV、SpaceMIT ONNX Runtime 和 yaml-cpp 都使用 apt 包安装。
 
 ```bash
 sudo apt update
