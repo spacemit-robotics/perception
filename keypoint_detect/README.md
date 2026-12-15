@@ -14,6 +14,22 @@
 
 表中列出参考实现推荐的配对。`dual_softmax` 本身是通用描述子匹配器，并不依赖提取器专用权重。`none` 和 `slim` 必须一起使用。
 
+
+## 不同组合的输出效果
+
+以下图片使用仓库中的 `assets/1.jpg` 和 `assets/3.jpg`，通过 `cpp/build/demo` 生成。每个组合展示匹配结果、关键点和透视变换后的右图。
+
+| 组合 | 匹配结果 | 关键点 | 透视变换 |
+|---|---|---|---|
+| SuperPoint + LightGlue | ![matches](assets/effects/superpoint_lightglue/matches.jpg) | ![keypoints](assets/effects/superpoint_lightglue/keypoints.jpg) | ![warped](assets/effects/superpoint_lightglue/warped_right.jpg) |
+| SuperPoint + MNN | ![matches](assets/effects/superpoint_mnn/matches.jpg) | ![keypoints](assets/effects/superpoint_mnn/keypoints.jpg) | ![warped](assets/effects/superpoint_mnn/warped_right.jpg) |
+| ALIKED n16rot + LightGlue | ![matches](assets/effects/aliked_lightglue/matches.jpg) | ![keypoints](assets/effects/aliked_lightglue/keypoints.jpg) | ![warped](assets/effects/aliked_lightglue/warped_right.jpg) |
+| ALIKED n16rot + MNN | ![matches](assets/effects/aliked_mnn/matches.jpg) | ![keypoints](assets/effects/aliked_mnn/keypoints.jpg) | ![warped](assets/effects/aliked_mnn/warped_right.jpg) |
+| TraqPoint + Dual Softmax | ![matches](assets/effects/traqpoint_dual_softmax/matches.jpg) | ![keypoints](assets/effects/traqpoint_dual_softmax/keypoints.jpg) | ![warped](assets/effects/traqpoint_dual_softmax/warped_right.jpg) |
+| TraqPoint + MNN | ![matches](assets/effects/traqpoint_mnn/matches.jpg) | ![keypoints](assets/effects/traqpoint_mnn/keypoints.jpg) | ![warped](assets/effects/traqpoint_mnn/warped_right.jpg) |
+| SLiM | ![matches](assets/effects/slim/matches.jpg) | ![keypoints](assets/effects/slim/keypoints.jpg) | ![warped](assets/effects/slim/warped_right.jpg) |
+
+
 ## 目录结构
 
 ```text
