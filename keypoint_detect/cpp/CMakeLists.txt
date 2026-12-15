@@ -13,8 +13,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # Dependency locations; override with -D<VAR>=<path>.
-set(OpenCV_DIR "/root/c_envs/opencv/opencv5_install/lib/cmake/opencv5" CACHE PATH "")
-set(ONNXRUNTIME_DIR "/root/c_envs/spacemit_ort/spacemit-ort.riscv64.2.0.8/" CACHE PATH "")
+# set(OpenCV_DIR "/root/c_envs/opencv/opencv5_install/lib/cmake/opencv5" CACHE PATH "")
+set(ONNXRUNTIME_DIR "/usr" CACHE PATH "")
 
 find_package(OpenCV 5 REQUIRED COMPONENTS core imgproc imgcodecs geometry)
 find_package(yaml-cpp REQUIRED)
