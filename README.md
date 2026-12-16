@@ -55,32 +55,43 @@ SDK 默认将各包构建到 `output/build/cmake/pkgs/`。下方快速开始使�
 
 ## 快速开始
 
+### 鱼眼拼接（四路相机环视）
+
 ```bash
-# 鱼眼拼接（四路相机环视）
 cd image_stitching/fisheye_image_stitching
 cmake -B build && cmake --build build -j8
 ./run_live_vi.sh
+```
 
-# 平面拼接（双目宽幅全景）
+### 平面拼接（双目宽幅全景）
+
+```bash
 cd image_stitching/planar_image_stitching
 cmake -B build && cmake --build build -j8
 ./run_planar.sh
+```
 
-# 关键点检测与匹配（默认 SLiM 配置，需先按模块 README 配置依赖）
+### 关键点检测与匹配（默认 SLiM 配置，需先按模块 README 配置依赖）
+
+```bash
 cd keypoint_detect
 bash models/slim/download.sh
 cd cpp
 cmake -S . -B build && cmake --build build -j
 ./build/demo ../config/config.yaml
+```
 
-# PLNet 点线检测与匹配
+### PLNet 点线检测与匹配
+
+```bash
 cd plnet
 bash assets/download_images.sh
 bash models/download_models.sh
 cmake -B build && cmake --build build -j4
 ./build/plnet_demo
 
-# 双目匹配（Middlebury 图片）
+### 双目匹配（Middlebury 图片）
+```bash
 cd stereo_matching
 STEREO_MODEL=/path/to/tensor/LAS2_M_288x384.fp16.onnx \
   STEREO_LEFT=/path/to/im0.png STEREO_RIGHT=/path/to/im1.png ./run.sh
