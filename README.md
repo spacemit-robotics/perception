@@ -32,13 +32,33 @@ PLNet 联合检测图像中的关键点和线段，并在图像对之间建立�
 - **图形 API**：OpenGL ES 3.2 (Mesa 24.2)
 - **视频解码**：MPP (Media Process Platform) 硬件加速
 
-## 快速开始
+## SDK 构建
 
-每个模块都是独立的，按需选择：
+每个独立 CMake 工程都在 `CMakeLists.txt` 同级提供 `package.xml`。从 `spacemit_robot/` 根目录执行对应命令，SDK 会读取该包的系统依赖。加上 `--with-deps` 可先构建清单中的 SDK 依赖。
+
+| 模块 | SDK 构建命令 |
+|---|---|
+| 关键点检测与匹配 | `./build/build.sh package components/perception/keypoint_detect/cpp` |
+| PLNet 点线检测与匹配 | `./build/build.sh package components/perception/plnet` |
+| 双目匹配 | `./build/build.sh package components/perception/stereo_matching --with-deps` |
+| 鱼眼图像拼接 | `./build/build.sh package components/perception/image_stitching/fisheye_image_stitching --with-deps` |
+| 平面图像拼接 | `./build/build.sh package components/perception/image_stitching/planar_image_stitching --with-deps` |
+
+关键点检测和 PLNet 使用 OpenCV 5。两个拼接模块的预编译库依赖 OpenCV 4.14。两套版本共存时，可为拼接模块单独指定 OpenCV 4.14 的配置目录，例如将以下路径替换为实际安装位置后执行。
+
+```bash
+SROBOTIS_CMAKE_EXTRA_ARGS="-DOpenCV_DIR=/path/to/opencv414/lib/cmake/opencv4" \
+    ./build/build.sh package components/perception/image_stitching/planar_image_stitching --with-deps
+```
+
+SDK 默认将各包构建到 `output/build/cmake/pkgs/`。下方快速开始使用模块内的 `build/` 目录，从 `perception/` 开始执行所选模块的命令。
+
+## 快速开始
 
 ```bash
 # 鱼眼拼接（四路相机环视）
 cd image_stitching/fisheye_image_stitching
+cmake -B build && cmake --build build -j8
 ./run_live_vi.sh
 
 # 平面拼接（双目宽幅全景）
@@ -52,6 +72,13 @@ bash models/slim/download.sh
 cd cpp
 cmake -S . -B build && cmake --build build -j
 ./build/demo ../config/config.yaml
+
+# PLNet 点线检测与匹配
+cd plnet
+bash assets/download_images.sh
+bash models/download_models.sh
+cmake -B build && cmake --build build -j4
+./build/plnet_demo
 
 # 双目匹配（Middlebury 图片）
 cd stereo_matching
