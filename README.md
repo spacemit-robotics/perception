@@ -89,6 +89,7 @@ bash assets/download_images.sh
 bash models/download_models.sh
 cmake -B build && cmake --build build -j4
 ./build/plnet_demo
+```
 
 ### 双目匹配（Middlebury 图片）
 ```bash
