@@ -1,7 +1,7 @@
 # PLNet C++
 
 PLNet（关键点 + 线段检测）的 C++ 推理库和测试程序，基于 onnxruntime，推理后端可选 CPU EP 或 SpaceMIT EP。
-卷积、MLP 和逐点激活在 ONNX 模型里，可放到 NPU 上跑；NMS、TopK、线段解码、交叉点配对、特征采样在 C++ 侧完成。
+卷积、MLP 和逐点激活在 ONNX 模型中；NMS、TopK、线段解码、交叉点配对、特征采样在 C++ 侧完成。
 
 ## 输出效果
 
