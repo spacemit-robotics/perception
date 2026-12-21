@@ -36,6 +36,7 @@ int main(int argc, char **argv) {
         auto base = scratch.parent_path();
         json["input"]["video"] = "../input video.mp4";
         json["output"]["mode"] = "video";
+        json["output"]["backend"] = "vulkan";
         json["output"]["video"] = "results/output.mp4";
         json["processing"]["frame_limit"] = 10;
 
@@ -77,6 +78,7 @@ int main(int argc, char **argv) {
         check(run.processing.pose_response_ms == 0, "Older configs must retain the original crop controller");
 
         json["output"]["mode"] = "display";
+        json["output"]["backend"] = "vulkan";
         json["output"].erase("video");
         json["processing"]["profile_stabilization"] = true;
         json["processing"]["zero_copy"] = false;
@@ -85,12 +87,30 @@ int main(int argc, char **argv) {
         run = eis::load_run_config(scratch);
         check(run.render_mode == eis::RenderMode::Display && run.output_video.empty(),
                 "Display mode must not require an output video path");
+        check(run.display_backend == eis::DisplayBackend::Vulkan, "Vulkan backend was ignored");
         check(!run.zero_copy, "zero_copy override ignored");
         check(!run.hardware_decode, "Software decode override was ignored");
         check(run.profile_stabilization, "Profiling option was ignored");
 
+        json["output"]["backend"] = "opengl";
+        write();
+        run = eis::load_run_config(scratch);
+        check(run.display_backend == eis::DisplayBackend::OpenGL, "OpenGL backend was ignored");
+
+        json["output"].erase("backend");
+        write();
+        run = eis::load_run_config(scratch);
+        check(run.display_backend == eis::DisplayBackend::OpenGL,
+                "Missing output.backend must select OpenGL ES");
+
         auto invalid = json;
         invalid["output"]["mode"] = "unknown";
+        require_rejected(invalid, scratch);
+        invalid = json;
+        invalid["output"]["backend"] = "opencl";
+        require_rejected(invalid, scratch);
+        invalid = json;
+        invalid["output"]["backend"] = "unknown";
         require_rejected(invalid, scratch);
         invalid = json;
         invalid["stabilization"]["smoothing"]["algorithm"] = "fixed_time_constant";

@@ -42,10 +42,12 @@ struct Config {
 };
 
 enum class RenderMode { Video, Display };
+enum class DisplayBackend { Vulkan, OpenGL };
 
 struct RunConfig {
     Config processing;
     RenderMode render_mode = RenderMode::Video;
+    DisplayBackend display_backend = DisplayBackend::OpenGL;
     bool profile_stabilization = false;
     bool zero_copy = true; // Prefer DMA-BUF interop for hardware preview.
     bool hardware_decode = true; // Prefer a supported decoder for preview.
