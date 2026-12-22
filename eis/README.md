@@ -61,7 +61,7 @@ ctest --test-dir build --output-on-failure
 |---|---|
 | `input` | `video` 为恒帧率 8-bit YUV420 输入 MP4；`imu_json` 为递增时间戳的 IMU 样本 |
 | `output` | `mode` 选择 `video` 编码或 `display` 预览；`backend` 默认为 `opengl`，也可选 `vulkan`；`video` 为输出路径；`width`、`height` 为偶数输出尺寸 |
-| `processing` | `frame_limit` 限制处理帧数，0 表示整段；`profile_stabilization` 输出分阶段耗时，可能影响预览帧率；`hardware_decode` 选择可用的硬件解码器；`zero_copy` 控制显示后端是否请求 DRM PRIME 零拷贝 |
+| `processing` | `frame_limit` 限制处理帧数，0 表示整段；`profile_stabilization` 输出分阶段耗时，可能影响预览帧率；`hardware_decode` 选择可用的硬件解码器；`zero_copy` 控制显示后端是否请求 DRM PRIME 零拷贝；`pace_playback` 设为 false 时关闭按视频时间戳的播放节拍，预览以最快速度渲染（默认 true） |
 | `timing` | `video_fps` 是输入帧率，示例为 30 fps |
 | `synchronization` | `lookahead_ms` 设置 IMU 前瞻，示例为 100 ms；`offsets_ms` 是以毫秒记录的视频与 IMU 时钟同步锚点 |
 | `imu` | `sample_rate_hz` 为 IMU 频率，示例 200 Hz；另含坐标轴、单位和陀螺仪 bias |

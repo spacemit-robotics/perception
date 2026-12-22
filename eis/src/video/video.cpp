@@ -229,13 +229,13 @@ RunResult render_yuv(const RunConfig &run) {
     if (run.render_mode == RenderMode::Display) {
         if (run.display_backend == DisplayBackend::Vulkan) {
 #ifdef EIS_VULKAN_DISPLAY
-            display = std::make_unique<VulkanDisplay>(c, run.profile_stabilization);
+            display = std::make_unique<VulkanDisplay>(c, run.profile_stabilization, run.pace_playback);
 #else
             throw std::runtime_error("Vulkan display requires a build with -DEIS_VULKAN_DISPLAY=ON");
 #endif
         } else {
 #ifdef EIS_OPENGL_DISPLAY
-            display = std::make_unique<OpenGLDisplay>(c);
+            display = std::make_unique<OpenGLDisplay>(c, run.pace_playback);
 #else
             throw std::runtime_error("OpenGL display requires a build with -DEIS_OPENGL_DISPLAY=ON");
 #endif

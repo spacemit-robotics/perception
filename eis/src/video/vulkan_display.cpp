@@ -194,6 +194,7 @@ struct VulkanDisplay::Impl {
     float *row_data = nullptr;
     FrameParams params{};
     std::optional<Clock::time_point> start;
+    bool pace_playback = true;
     bool rebuild = true;
 
     void init(const Config &c, bool profile);
@@ -828,7 +829,7 @@ bool VulkanDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
         if (!start)
             start = Clock::now() - offset;
         auto due = *start + offset; // 对齐时间
-        if (Clock::now() < due) {
+        if (pace_playback && Clock::now() < due) {
             StageTimer timer(times, Stage::Pace);
             std::this_thread::sleep_until(std::min(due, Clock::now() + std::chrono::milliseconds(5)));
             continue;
@@ -904,8 +905,10 @@ bool VulkanDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
     return false;
 }
 
-VulkanDisplay::VulkanDisplay(const Config &config, bool profile) : impl(std::make_unique<Impl>()) {
+VulkanDisplay::VulkanDisplay(const Config &config, bool profile, bool pace_playback)
+    : impl(std::make_unique<Impl>()) {
     impl->init(config, profile);
+    impl->pace_playback = pace_playback;
 }
 
 VulkanDisplay::~VulkanDisplay() = default;

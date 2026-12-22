@@ -365,6 +365,7 @@ struct OpenGLDisplay::Impl {
     bool import_reported = false;
     bool fallback_reported = false;
     std::optional<Clock::time_point> playback_start;
+    bool pace_playback = true;
 
     // Dimensions are fixed by the calibration and valid_nv12 requires linear storage.
     struct CachedImport {
@@ -387,7 +388,8 @@ struct OpenGLDisplay::Impl {
     GLuint active_external_texture = 0;
     static constexpr size_t import_cache_capacity = 16;
 
-    explicit Impl(const Config &config) {
+    explicit Impl(const Config &config, bool pace = true) {
+        pace_playback = pace;
         input_width = config.input_width;
         input_height = config.input_height;
         output_width = config.output_width;
@@ -734,7 +736,7 @@ bool OpenGLDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
     if (!playback_start)
         playback_start = Clock::now() - offset;
     const auto due = *playback_start + offset;
-    if (Clock::now() < due) {
+    if (pace_playback && Clock::now() < due) {
         StageTimer timer(times, Stage::Pace);
         std::this_thread::sleep_until(due);
     }
@@ -803,7 +805,8 @@ bool OpenGLDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
     return video.poll_events();
 }
 
-OpenGLDisplay::OpenGLDisplay(const Config &config) : impl(std::make_unique<Impl>(config)) {}
+OpenGLDisplay::OpenGLDisplay(const Config &config, bool pace_playback)
+    : impl(std::make_unique<Impl>(config, pace_playback)) {}
 
 OpenGLDisplay::~OpenGLDisplay() = default;
 

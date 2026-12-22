@@ -9,7 +9,7 @@ namespace eis {
 
 class OpenGLDisplay : public Display {
 public:
-    explicit OpenGLDisplay(const Config &config);
+    explicit OpenGLDisplay(const Config &config, bool pace_playback = true);
     ~OpenGLDisplay() override;
 
     bool supports_dma_buf() const override;

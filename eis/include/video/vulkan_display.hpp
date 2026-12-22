@@ -9,7 +9,7 @@ namespace eis {
 
 class VulkanDisplay : public Display {
 public:
-    explicit VulkanDisplay(const Config &config, bool profile = false);
+    explicit VulkanDisplay(const Config &config, bool profile = false, bool pace_playback = true);
     ~VulkanDisplay() override;
 
     // Device-level capability. Individual DRM frames may still require a CPU upload.
