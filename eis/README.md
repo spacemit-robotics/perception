@@ -45,7 +45,7 @@ ctest --test-dir build --output-on-failure
 
 默认配置 `config/gopro6_online.json` 使用 OpenGL ES 预览，输出尺寸设为 1920×1080。K3 上优先用 `h264_stcodec` 硬件解码，通过 EGLImage 直接采样 NV12 DMA-BUF。启动日志中的 `OpenGL ES renderer: PowerVR`、`Decoder: h264_stcodec` 和 `OpenGL input: NV12 DMA-BUF zero-copy` 分别表示 GPU 渲染、硬件解码和零拷贝导入已生效。
 
-窗口按视频时间戳播放，按 Esc 或关闭窗口可提前结束。预览时可以省略 `output.video`。进度日志每 30 帧统计一次实际播放帧率，包括解码、增稳和显示等待。GoPro 示例视频的实际帧率为 30000/1001，K3 预热后约为 29.97 fps。
+窗口按视频时间戳播放，按 Esc 或关闭窗口可提前结束。预览时可以省略 `output.video`。进度日志每 30 帧统计一次实际播放帧率，包括解码、增稳和显示等待。GoPro 示例视频的实际帧率为 30000/1001，K3 预热后约为 29.97 fps。 启用 optical_correction 后，K3 120 帧测试也稳定在约 29.97 fps，成功修正 59 帧。
 
 ### 从 SSH 启动板端预览
 

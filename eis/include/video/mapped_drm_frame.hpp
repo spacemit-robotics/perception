@@ -28,7 +28,8 @@ class MappedDrmFrame {
 public:
     MappedDrmFrame(const MappedDrmFrame &) = delete;
     MappedDrmFrame &operator=(const MappedDrmFrame &) = delete;
-    explicit MappedDrmFrame(const AVFrame &src);
+    enum class Planes { All, Luma };
+    explicit MappedDrmFrame(const AVFrame &src, Planes planes = Planes::All);
 
     // The view points into mapped memory and expires with this object.
     const AVFrame &view() const;

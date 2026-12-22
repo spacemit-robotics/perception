@@ -8,6 +8,7 @@
 #include "sampling/lanczos4.hpp"
 #include "synchronization/time_offset.hpp"
 #include "video/encoding.hpp"
+#include "video/optical_frame.hpp"
 #include "video/display.hpp"
 #ifdef EIS_VULKAN_DISPLAY
 #include "video/vulkan_display.hpp"
@@ -278,7 +279,7 @@ RunResult render_yuv(const RunConfig &run) {
         writer.emplace().open(output, c, r.decoder, rate);
 
     // 性能统计
-    int frames = 0, held = 0, optical_applied = 0; // held: 无imu数据的帧
+    int frames = 0, held = 0, optical_applied = 0, optical_map_failures = 0;
     bool closed = false;
     StageTimes totals;
     auto *loop_times = run.profile_stabilization ? &totals : nullptr;
@@ -312,14 +313,8 @@ RunResult render_yuv(const RunConfig &run) {
             if (!poses.empty() && center >= poses.front().time_ms && center <= poses.back().time_ms)
                 imu_pose = at_video(poses, c, t);
 
-            const AVFrame *cpu = r.source;
-#if defined(__linux__) && (defined(EIS_VULKAN_DISPLAY) || defined(EIS_OPENGL_DISPLAY))
-            std::optional<MappedDrmFrame> mapped;
-            if (cpu->format == AV_PIX_FMT_DRM_PRIME)
-                cpu = &mapped.emplace(*cpu).view();
-#endif
-            const cv::Mat luma(c.input_height, c.input_width, CV_8U, cpu->data[0], cpu->linesize[0]);
-            if (auto corrected = optical.update(luma, imu_pose, target_rotation)) {
+            if (auto corrected =
+                    correct_frame(optical, *r.source, imu_pose, target_rotation, optical_map_failures)) {
                 target_rotation = *corrected;
                 ++optical_applied;
             }
@@ -426,9 +421,12 @@ RunResult render_yuv(const RunConfig &run) {
     }
     if (held)
         std::cerr << "WARNING: " << held << " frames overlap missing IMU coverage; endpoints held.\n";
-    if (c.optical_correction)
+    if (c.optical_correction) {
         std::cerr << "Optical correction: " << optical_applied << " frames corrected, "
                     << frames - optical_applied << " frames used IMU only.\n";
+        if (optical_map_failures)
+            std::cerr << "Optical correction skipped CPU mapping for " << optical_map_failures << " frames.\n";
+    }
     std::cerr << "Video only; audio omitted.\n";
     if (run.profile_stabilization)
         totals.report(std::cerr, frames, c.optical_correction, run.render_mode == RenderMode::Display,

@@ -26,7 +26,7 @@ MappedDrmFrame::Mapping::~Mapping() {
         munmap(addr, size);
 }
 
-MappedDrmFrame::MappedDrmFrame(const AVFrame &src) {
+MappedDrmFrame::MappedDrmFrame(const AVFrame &src, Planes planes) {
     if (src.format != AV_PIX_FMT_DRM_PRIME || !src.data[0] || src.width <= 0 || src.height <= 0)
         throw std::runtime_error("Not a DRM video frame");
     const auto &d = *reinterpret_cast<const AVDRMFrameDescriptor *>(src.data[0]);
@@ -35,12 +35,14 @@ MappedDrmFrame::MappedDrmFrame(const AVFrame &src) {
     if (d.nb_layers != 1 || d.nb_objects < 1 || d.nb_objects > AV_DRM_MAX_PLANES ||
         !((l.format == nv12 && l.nb_planes == 2) || (l.format == yu12 && l.nb_planes == 3)))
         throw std::runtime_error("Unsupported DRM plane layout; use processing.zero_copy=false");
-    view_.format = l.format == nv12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+    const bool luma_only = planes == Planes::Luma;
+    view_.format = luma_only ? AV_PIX_FMT_GRAY8 : (l.format == nv12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P);
     view_.width = src.width;
     view_.height = src.height;
     view_.color_range = src.color_range;
     view_.colorspace = src.colorspace;
-    for (int i = 0; i < l.nb_planes; ++i) {
+    const int plane_count = luma_only ? 1 : l.nb_planes;
+    for (int i = 0; i < plane_count; ++i) {
         const auto &p = l.planes[i];
         if (p.object_index < 0 || p.object_index >= d.nb_objects)
             throw std::runtime_error("Invalid DRM object index");

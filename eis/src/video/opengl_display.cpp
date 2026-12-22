@@ -326,6 +326,10 @@ Uniforms uniforms_for(GLuint program) {
 } // namespace
 
 struct OpenGLDisplay::Impl {
+    struct FrameDeleter {
+        void operator()(AVFrame *frame) const { av_frame_free(&frame); }
+    };
+
     VideoSubsystem video;
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
@@ -333,6 +337,8 @@ struct OpenGLDisplay::Impl {
     PFNEGLCREATEIMAGEKHRPROC create_image = nullptr;
     PFNEGLDESTROYIMAGEKHRPROC destroy_image = nullptr;
     PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_to_texture = nullptr;
+    std::unique_ptr<AVFrame, FrameDeleter> in_flight_frame;
+    bool gpu_in_flight = false;
     GLuint cpu_program = 0;
     GLuint external_program = 0;
     GLuint vertex_array = 0;
@@ -407,6 +413,8 @@ struct OpenGLDisplay::Impl {
         if (context) {
             SDL_GL_MakeCurrent(window, context);
             glFinish();
+            in_flight_frame.reset();
+            gpu_in_flight = false;
             clear_import_cache();
             if (external_program) glDeleteProgram(external_program);
             if (cpu_program) glDeleteProgram(cpu_program);
@@ -696,6 +704,14 @@ bool OpenGLDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
     if (frame.width != input_width || frame.height != input_height || rows.empty() ||
         rows.size() > size_t(input_height))
         throw std::runtime_error("Unsupported OpenGL input frame or row matrices");
+
+    // Complete the previous frame before reusing its textures and decoder buffer.
+    if (gpu_in_flight) {
+        timed(times, Stage::GpuFence, [] { glFinish(); });
+        in_flight_frame.reset();
+        gpu_in_flight = false;
+    }
+
     const bool external = import_frame(frame);
     const AVFrame *source = &frame;
 #ifdef __linux__
@@ -770,11 +786,16 @@ bool OpenGLDisplay::Impl::draw(const AVFrame &frame, const std::vector<Eigen::Ma
 
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
-    // The decoder may reuse this DMA-BUF as soon as present() returns.
-    timed(times, Stage::GpuFence, [] { glFinish(); });
     const GLenum draw_error = glGetError();
     if (draw_error != GL_NO_ERROR)
         throw std::runtime_error("OpenGL draw failed with error " + std::to_string(draw_error));
+
+    if (external) {
+        in_flight_frame.reset(av_frame_clone(&frame));
+        if (!in_flight_frame)
+            throw std::bad_alloc();
+    }
+    gpu_in_flight = true;
     {
         StageTimer timer(times, Stage::Present);
         SDL_GL_SwapWindow(window);

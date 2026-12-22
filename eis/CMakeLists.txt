@@ -46,8 +46,13 @@ target_link_libraries(stabilizer PUBLIC Eigen3::Eigen nlohmann_json::nlohmann_js
 # Fused multiply-add changes the sampler's rounding relative to Rust's f32 operations.
 target_compile_options(stabilizer PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
 
+# CPU access to decoder frames is shared by optical correction and preview fallback.
+add_library(video_frames STATIC src/video/optical_frame.cpp src/video/drm_layout.cpp)
+target_link_libraries(video_frames PUBLIC stabilizer PkgConfig::FFMPEG)
+target_compile_options(video_frames PRIVATE -Wall -Wextra -Wpedantic)
+
 add_executable(imu_stabilizer test/main.cpp src/video/video.cpp src/video/encoding.cpp)
-target_link_libraries(imu_stabilizer PRIVATE stabilizer PkgConfig::FFMPEG)
+target_link_libraries(imu_stabilizer PRIVATE video_frames)
 target_compile_options(imu_stabilizer PRIVATE -Wall -Wextra -Wpedantic)
 # The board OpenCV libraries live outside the system loader search path.
 set_property(TARGET imu_stabilizer PROPERTY INSTALL_RPATH_USE_LINK_PATH ON)
@@ -59,9 +64,10 @@ message(STATUS "OpenGL ES display backend (EIS_OPENGL_DISPLAY): ${EIS_OPENGL_DIS
 message(STATUS "Vulkan display backend (EIS_VULKAN_DISPLAY): ${EIS_VULKAN_DISPLAY}")
 if(EIS_OPENGL_DISPLAY OR EIS_VULKAN_DISPLAY)
     pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-    target_sources(imu_stabilizer PRIVATE src/video/display.cpp src/video/drm_layout.cpp)
+    target_sources(imu_stabilizer PRIVATE src/video/display.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(imu_stabilizer PRIVATE src/video/mapped_drm_frame.cpp)
+        target_sources(video_frames PRIVATE src/video/mapped_drm_frame.cpp)
+        target_compile_definitions(video_frames PUBLIC EIS_DRM_MAPPING=1)
     endif()
     target_link_libraries(imu_stabilizer PRIVATE PkgConfig::SDL2)
 endif()
@@ -120,7 +126,7 @@ if(BUILD_TESTING)
     add_test(NAME adaptive_zoom COMMAND adaptive_zoom_test "${CMAKE_CURRENT_SOURCE_DIR}/config/gopro6_online.json")
 
     add_executable(optical_correction_test test/optical_correction_test.cpp)
-    target_link_libraries(optical_correction_test PRIVATE stabilizer)
+    target_link_libraries(optical_correction_test PRIVATE video_frames)
     add_test(NAME optical_correction COMMAND optical_correction_test)
 
     add_executable(online_test test/online_test.cpp)
